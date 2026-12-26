@@ -1,5 +1,48 @@
 # Project 4: AlloyDB PostgreSQL 18 Lakehouse Federation, Managed Sync & Direct Apache Iceberg
 
+**Submitted by:** Somkumar Maurya (`mauryasomkumar-pixel`)  
+**Google Cloud Project:** `my-skill-ville-2026`  
+**AlloyDB Cluster / Instance:** `auraretail-pg18-cluster` / `auraretail-pg18-primary` (PostgreSQL 18)  
+**Region:** `us-central1` (BigQuery / GCS Lakehouse Location: `US`)
+
+---
+
+## Implementation Summary & Verification
+
+This repository implements **Project 4: AlloyDB Lakehouse Sync (AuraRetail Storefront)** on Google Cloud, connecting operational OLTP workloads inside **AlloyDB for PostgreSQL 18** with **BigLake Apache Iceberg** and the **Google Columnar Engine**.
+
+### What Was Executed & Verified
+1. **APIs, Networking & IAM (`./infra/01_enable_apis_and_psa.sh`)** — Enabled required APIs, configured Private Services Access (VPC Peering), and bound least-privilege IAM roles.
+2. **AlloyDB PostgreSQL 18 Cluster (`./infra/02_create_alloydb_cluster.sh`)** — Provisioned `auraretail-pg18-cluster` and `auraretail-pg18-primary` with `bigquery_fdw.enabled=on`, `alloydb_sync.enabled=on`, `google_columnar_engine.enabled=on`, `google_columnar_engine.enable_iceberg_reads=on`, and `google_columnar_engine.memory_size_in_mb=1024`.
+3. **Companion BigLake Iceberg Catalog (`./infra/03_prepare_euc_iceberg_catalog.sh`)** — Created `auraretail_lakehouse_euc` (`credential-mode=end-user`) and seeded Apache Iceberg tables via PyIceberg (`fulfillment.carrier_sla_metrics`: 16 rows, `fulfillment.historical_vip_fulfillment_log`: 5,000 rows).
+4. **SQL Execution in AlloyDB Studio:**
+   - `01_setup_operational_storefront.sql` — Created OLTP tables and seeded 6 customers & 6 live carts (**103.1 ms**).
+   - `04_pattern3_direct_iceberg_tam.sql` — Mounted `carrier_sla_metrics` via `USING iceberg` and verified live OLTP + Iceberg join (**737.7 ms**, 4 rows).
+   - *(Note: `02_pattern1_bigquery_fdw.sql` and `03_pattern2_alloydb_sync.sql` depend on pre-existing BigQuery tables from earlier series parts and were skipped in this standalone run.)*
+
+### Live Latency Benchmark (`public.verify_part4_ready_surfaces()`)
+
+Executed directly inside **AlloyDB Studio** (total execution time: **29.1 ms**):
+
+| `pattern_surface` | `storage_or_cache` | `latency_ms` | `result_rows` | `notes` |
+| :--- | :--- | :---: | :---: | :--- |
+| 1. Operational Storefront (OLTP) | Local AlloyDB heap | `0.87` | `6` | 6 customers & 6 live carts |
+| 2. USING iceberg (Columnar Engine) | `status=Usable` | `6.96` | `16` | `ColumnarScan=NO` |
+| 3. VIP Priority Interventions | Local OLTP audit ledger | `0.48` | `0` | Revenue protected: `$0.00` |
+
+### Proof Screenshots
+
+#### 1. Operational Storefront Setup (OLTP — `103.1 ms`)
+![OLTP Setup Result](./01_setup_result.jpg)
+
+#### 2. Pattern 3: Direct Apache Iceberg Join (`737.7 ms`)
+![Pattern 3 Iceberg Join](./02_pattern3_iceberg_join.jpg)
+
+#### 3. Verification & Latency Benchmark (`29.1 ms`)
+![Latency Benchmark Verification](./03_iceberg_verification.jpg)
+
+---
+
 > **Part 4 of the 5-Part Enterprise Agentic Data Science Series on Google Cloud**
 >
 > **Series Arc:**
@@ -26,8 +69,6 @@ In **Part 4**, AuraRetail bridges **analytics → live operational action** insi
 | **1** | **Live Lakehouse Federation** | `bigquery_fdw` (`bigquery_server`) | Part 3's `auraretail_ds.v_vip_fulfillment_risk` & 4-part `auraretail_lakehouse.fulfillment.partner_shipments` (`vended-credentials`) | **Real-time**, read-only, pushdown to BigQuery | Supports `vended-credentials` catalogs, governed BigQuery views, and schema-evolved Iceberg tables (`priority_reroute_eligible`, `restock_eta_days`) in place. |
 | **2** | **Managed Table Sync** | `alloydb_sync` *(PG 18 only)* | Materialized 3-part BQ tables (`vip_fulfillment_risk_snapshot` & `warehouse_inventory_snapshot`) | **One-time writable copy** (`import_bq_table`) + **1-hour periodic mirror** (`create_bq_sync_table`) | Gives checkout sub-millisecond local reads on `warehouse_inventory_mirror` and lets support agents **update** live statuses in writable `vip_reroute_queue`. |
 | **3** | **Direct Apache Iceberg TAM** | `USING iceberg` + Columnar Engine *(Preview, PG 18+)* | Companion `end-user` BigLake catalog `auraretail_lakehouse_euc` (`bl://.../databases/fulfillment/tables/...`) | **Direct scan** (latest snapshot) + **in-memory `ColumnarScan`** (`google_columnar_engine_add`) | Direct Parquet reads from GCS without routing through BigQuery; sub-second in-memory analytical scans over append-only historical Iceberg data. |
-
-> **Why a companion `end-user` BigLake catalog & 3-part BigQuery serving tables?** As verified live on AlloyDB PostgreSQL 18: (1) `USING iceberg` (Preview) supports **`end-user` credential mode** only and un-migrated Parquet schemas without v2 delete files, and (2) `alloydb_sync` streams via the BigQuery Storage Read API (rejecting logical views) and parses strictly 3-part `project.dataset.table` identifiers (rejecting 4-part `project.catalog.namespace.table` strings). Running all three patterns together gives the exact production decision matrix!
 
 ![Live VIP Checkout Rescue: Before vs After](docs/images/vip_checkout_rescue_flow.jpg)
 
@@ -63,57 +104,8 @@ project-04-alloydb-lakehouse-sync/
 │   ├── IMPLEMENTATION_GUIDE.md                # Step-by-step runbook (AlloyDB Studio UI + optional Auth Proxy CLI)
 │   ├── BLOG_POST.md                           # Full publication-ready technical blog post
 │   └── images/                                # Architecture, 3-pattern decision matrix & VIP rescue diagrams
-└── tests/
-    └── validate_project.py                    # Zero-dependency checks (data, AST, bash -n, SQL, docs, zero-secret scan)
-```
-
----
-
-## Quickstart (Builds on Parts 1–3 in Multi-Region `US`)
-
-```bash
-cp .env.example .env
-# Edit .env with PROJECT_ID, GCS_LAKEHOUSE_BUCKET, strong ALLOYDB_PASSWORD, and PRINCIPAL_EMAIL
-# Optional: set ALLOYDB_SUBSCRIPTION_TYPE="TRIAL" and ALLOYDB_CPU_COUNT="8" for a 30-day free trial cluster
-
-# 1. Enable APIs, VPC Private Services Access & user IAM
-./infra/01_enable_apis_and_psa.sh
-
-# 2. Provision AlloyDB PostgreSQL 18 cluster & instance (~10–15 min) + bind per-cluster SA IAM
-./infra/02_create_alloydb_cluster.sh
-
-# 3. Create companion `end-user` BigLake catalog, seed Iceberg tables & BQ sync serving tables (~10s)
-pip install -r requirements.txt
-./infra/03_prepare_euc_iceberg_catalog.sh
-
-# 4. Render SQL 01–06 for AlloyDB Studio UI (zero proxy required!)
-python3 scripts/02_run_sql_suite.py --render-only
-# Run sql/rendered/01..06.sql in Cloud Console -> AlloyDB Studio
-# (06_verify_part4_end_to_end.sql prints the side-by-side latency & ColumnarScan benchmark table!)
-```
-
-Follow **[`docs/IMPLEMENTATION_GUIDE.md`](docs/IMPLEMENTATION_GUIDE.md)** for **AlloyDB Studio UI** clicks, optional **AlloyDB Auth Proxy** automation, and the complete screenshot capture checklist.
-
----
-
-## Interactive Guided Lab (Antigravity / Agent Skill)
-
-This repository ships with an **interactive Agent Skill** at [`.agents/skills/auraretail-alloydb-lab/SKILL.md`](.agents/skills/auraretail-alloydb-lab/SKILL.md).
-
-1. Clone this repository and open it in **Antigravity** (or Claude Code / Cursor / Codex).
-2. Type:
-   > **`Start the lab`** *(or: "Walk me through Project 4 interactively")*
-3. The agent guides you stage-by-stage (Stages 0–7) across cluster provisioning, all three integration patterns, ColumnarScan verification, and Part 5 readiness with Yes/No gates and troubleshooting.
-
-> **Ready to use this on your own GCP project?** Install the standalone open-source skill [`gcp-alloydb-iceberg-sync`](https://github.com/AbiramiSukumaran/gcp-agentic-data-skills/tree/main/skills/gcp-alloydb-iceberg-sync) in any repository (`npx skills add AbiramiSukumaran/gcp-agentic-data-skills --skill gcp-alloydb-iceberg-sync`).
-
-## Read the Full Technical Blog
-See **[`docs/BLOG_POST.md`](docs/BLOG_POST.md)** for the complete business-first technical deep dive grounded in official Google Cloud AlloyDB documentation.
-
-## Local Validation (No Cloud Spend)
-```bash
-python3 tests/validate_project.py
-```
-
-## Security Note
-This repository intentionally contains **zero credentials, project IDs, database passwords, or PII**. All cloud identifiers and credentials are parameterized via `.env` (gitignored).
+├── tests/
+│   └── validate_project.py                    # Zero-dependency checks (data, AST, bash -n, SQL, docs, zero-secret scan)
+├── 01_setup_result.jpg                        # OLTP setup verification screenshot
+├── 02_pattern3_iceberg_join.jpg               # Direct Iceberg join verification screenshot
+└── 03_iceberg_verification.jpg                # Latency benchmark (29.1 ms) screenshot
