@@ -33,13 +33,13 @@ Executed directly inside **AlloyDB Studio** (total execution time: **29.1 ms**):
 ### Proof Screenshots
 
 #### 1. Operational Storefront Setup (OLTP — `103.1 ms`)
-![OLTP Setup Result](./01_setup_result.jpg)
+![OLTP Setup Result](./01_setup_result.jpeg)
 
 #### 2. Pattern 3: Direct Apache Iceberg Join (`737.7 ms`)
-![Pattern 3 Iceberg Join](./02_pattern3_iceberg_join.jpg)
+![Pattern 3 Iceberg Join](./02_pattern3_iceberg_join.jpeg)
 
 #### 3. Verification & Latency Benchmark (`29.1 ms`)
-![Latency Benchmark Verification](./03_iceberg_verification.jpg)
+![Latency Benchmark Verification](./03_iceberg_verification.jpeg)
 
 ---
 
