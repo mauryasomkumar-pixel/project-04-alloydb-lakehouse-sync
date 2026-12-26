@@ -30,6 +30,8 @@ Executed directly inside **AlloyDB Studio** (total execution time: **29.1 ms**):
 | 2. USING iceberg (Columnar Engine) | `status=Usable` | `6.96` | `16` | `ColumnarScan=NO` |
 | 3. VIP Priority Interventions | Local OLTP audit ledger | `0.48` | `0` | Revenue protected: `$0.00` |
 
+> **Note on `ColumnarScan=NO`:** The Columnar Engine status is `Usable`. Because the seeded `carrier_sla_metrics` table contains only 16 rows, PostgreSQL's cost-based optimizer generally selects a direct scan over an in-memory columnar scan at this scale.
+
 ### Proof Screenshots
 
 #### 1. Operational Storefront Setup (OLTP — `103.1 ms`)
@@ -106,6 +108,6 @@ project-04-alloydb-lakehouse-sync/
 │   └── images/                                # Architecture, 3-pattern decision matrix & VIP rescue diagrams
 ├── tests/
 │   └── validate_project.py                    # Zero-dependency checks (data, AST, bash -n, SQL, docs, zero-secret scan)
-├── 01_setup_result.jpg                        # OLTP setup verification screenshot
-├── 02_pattern3_iceberg_join.jpg               # Direct Iceberg join verification screenshot
-└── 03_iceberg_verification.jpg                # Latency benchmark (29.1 ms) screenshot
+├── 01_setup_result.jpeg                       # OLTP setup verification screenshot
+├── 02_pattern3_iceberg_join.jpeg              # Direct Iceberg join verification screenshot
+└── 03_iceberg_verification.jpeg               # Latency benchmark (29.1 ms) screenshot
